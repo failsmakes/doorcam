@@ -40,21 +40,21 @@ static String   apiToken          = "";
 static bool     firstBoot         = true;
 
 struct Settings {
-    uint16_t recordDurationS    = DEFAULT_RECORD_DURATION_S;
-    uint16_t motionCooldownMs   = MOTION_COOLDOWN_MS;
-    uint16_t camTimeoutMs       = CAM_INACTIVITY_TIMEOUT_MS;
-    char     mqttHost[64]       = "";
-    uint16_t mqttPort           = 1883;
-    char     mqttUser[32]       = "";
-    char     mqttPass[64]       = "";
-    char     fcmToken[256]      = "";
-    char     waPhone[20]        = "";
-    char     waApiKey[64]       = "";
-    uint8_t  streamWidth        = 0;  // 0=640x480
-    uint8_t  jpegQuality        = 10;
-    bool     notifyMotion       = true;
-    bool     notifyDoorbell     = true;
-    bool     notifyBattLow      = true;
+    uint16_t recordDurationS  = DEFAULT_RECORD_DURATION_S;
+    uint16_t motionCooldownMs = MOTION_COOLDOWN_MS;
+    uint16_t camTimeoutMs     = CAM_INACTIVITY_TIMEOUT_MS;
+    char     mqttHost[64]     = "";
+    uint16_t mqttPort         = 1883;
+    char     mqttUser[32]     = "";
+    char     mqttPass[64]     = "";
+    char     fcmToken[256]    = "";
+    char     waPhone[20]      = "";
+    char     waApiKey[64]     = "";
+    uint8_t  streamWidth      = 0;
+    uint8_t  jpegQuality      = 10;
+    bool     notifyMotion     = true;
+    bool     notifyDoorbell   = true;
+    bool     notifyBattLow    = true;
 } settings;
 
 struct EventLog {
@@ -70,6 +70,18 @@ struct EventLog {
         if (count < MAX) count++;
     }
 } eventLog;
+
+// ─── FORWARD DECLARATIONS ─────────────────────────────────────────
+void sendCamCmd(const char* json);
+void camPowerOn();
+void camPowerOff();
+void onMotionDetected();
+void onDoorbellPressed();
+void publishMotion(bool detected);
+void publishDoorbell();
+void publishBattery();
+void sendFCM(const String& title, const String& body);
+void sendWhatsApp(const String& msg);
 
 // ─── UTILITY ──────────────────────────────────────────────────────
 String sha256(const String& input) {
@@ -107,6 +119,27 @@ void readBattery() {
     batteryPercent = (uint8_t)constrain(pct, 0.0f, 100.0f);
 }
 
+// ─── CAM UART ─────────────────────────────────────────────────────
+void sendCamCmd(const char* json) {
+    if (!camPowered) return;
+    camSerial.println(json);
+    camLastActivityMs = millis();
+    Serial.printf("[CAM->] %s\n", json);
+}
+
+String camReadResponse(uint32_t timeoutMs = CAM_UART_TIMEOUT) {
+    String resp = "";
+    uint32_t start = millis();
+    while (millis() - start < timeoutMs) {
+        if (camSerial.available()) {
+            char c = camSerial.read();
+            if (c == '\n') break;
+            resp += c;
+        }
+    }
+    return resp;
+}
+
 // ─── CAMERA POWER ─────────────────────────────────────────────────
 void camPowerOn() {
     if (camPowered) { camLastActivityMs = millis(); return; }
@@ -114,7 +147,7 @@ void camPowerOn() {
     camPowered = true;
     camLastActivityMs = millis();
     Serial.println("[CAM] Power ON");
-    delay(500); // allow ESP32-CAM to boot
+    delay(500);
 }
 
 void camPowerOff() {
@@ -134,31 +167,24 @@ void checkCamTimeout() {
         camPowerOff();
 }
 
-// ─── CAM UART ─────────────────────────────────────────────────────
-void sendCamCmd(const char* json) {
-    if (!camPowered) return;
-    camSerial.println(json);
-    camLastActivityMs = millis();
-    Serial.printf("[CAM→] %s\n", json);
+// ─── NOTIFICATIONS ────────────────────────────────────────────────
+void sendFCM(const String& title, const String& body) {
+    if (!settings.fcmToken[0]) return;
+    Serial.printf("[FCM] %s: %s\n", title.c_str(), body.c_str());
+    // HTTPClient integration point
 }
 
-String camReadResponse(uint32_t timeoutMs = CAM_UART_TIMEOUT) {
-    String resp = "";
-    uint32_t start = millis();
-    while (millis() - start < timeoutMs) {
-        if (camSerial.available()) {
-            char c = camSerial.read();
-            if (c == '\n') break;
-            resp += c;
-        }
-    }
-    return resp;
+void sendWhatsApp(const String& msg) {
+    if (!settings.waPhone[0] || !settings.waApiKey[0]) return;
+    Serial.printf("[WA] %s\n", msg.c_str());
+    // HTTPClient integration point
 }
 
 // ─── MQTT ─────────────────────────────────────────────────────────
 void publishHA() {
+    JsonDocument doc;
+
     // Motion sensor
-    StaticJsonDocument<512> doc;
     doc["name"]              = "DoorCam Motion";
     doc["state_topic"]       = MQTT_TOPIC_MOTION;
     doc["value_template"]    = "{{ value_json.detected }}";
@@ -194,17 +220,17 @@ void publishHA() {
 
 void mqttCallback(char* topic, byte* payload, unsigned int len) {
     String msg((char*)payload, len);
-    Serial.printf("[MQTT] %s → %s\n", topic, msg.c_str());
+    Serial.printf("[MQTT] %s -> %s\n", topic, msg.c_str());
 
     if (String(topic) == MQTT_TOPIC_CMD) {
-        StaticJsonDocument<256> doc;
+        JsonDocument doc;
         if (deserializeJson(doc, msg) == DeserializationError::Ok) {
             String cmd = doc["cmd"] | "";
-            if (cmd == "photo")         { camPowerOn(); sendCamCmd("{\"cmd\":\"capture_photo\"}"); }
-            else if (cmd == "record_start") { camPowerOn(); sendCamCmd("{\"cmd\":\"start_record\"}"); recording=true; }
-            else if (cmd == "record_stop")  { sendCamCmd("{\"cmd\":\"stop_record\"}"); recording=false; }
-            else if (cmd == "cam_on")   camPowerOn();
-            else if (cmd == "cam_off")  camPowerOff();
+            if (cmd == "photo")             { camPowerOn(); sendCamCmd("{\"cmd\":\"capture_photo\"}"); }
+            else if (cmd == "record_start") { camPowerOn(); sendCamCmd("{\"cmd\":\"start_record\"}"); recording = true; }
+            else if (cmd == "record_stop")  { sendCamCmd("{\"cmd\":\"stop_record\"}"); recording = false; }
+            else if (cmd == "cam_on")       camPowerOn();
+            else if (cmd == "cam_off")      camPowerOff();
         }
     }
 }
@@ -217,8 +243,10 @@ void mqttConnect() {
     while (!mqtt.connected() && tries-- > 0) {
         Serial.print("[MQTT] Connecting...");
         bool ok = (settings.mqttUser[0])
-            ? mqtt.connect(MQTT_CLIENT_ID, settings.mqttUser, settings.mqttPass, MQTT_TOPIC_STATE, 1, true, "offline")
-            : mqtt.connect(MQTT_CLIENT_ID, nullptr, nullptr, MQTT_TOPIC_STATE, 1, true, "offline");
+            ? mqtt.connect(MQTT_CLIENT_ID, settings.mqttUser, settings.mqttPass,
+                           MQTT_TOPIC_STATE, 1, true, "offline")
+            : mqtt.connect(MQTT_CLIENT_ID, nullptr, nullptr,
+                           MQTT_TOPIC_STATE, 1, true, "offline");
         if (ok) {
             mqtt.publish(MQTT_TOPIC_STATE, "online", true);
             mqtt.subscribe(MQTT_TOPIC_CMD);
@@ -232,7 +260,7 @@ void mqttConnect() {
 }
 
 void publishMotion(bool detected) {
-    StaticJsonDocument<128> doc;
+    JsonDocument doc;
     doc["detected"]  = detected;
     doc["timestamp"] = getTimestamp();
     String out; serializeJson(doc, out);
@@ -240,7 +268,7 @@ void publishMotion(bool detected) {
 }
 
 void publishDoorbell() {
-    StaticJsonDocument<128> doc;
+    JsonDocument doc;
     doc["pressed"]   = true;
     doc["timestamp"] = getTimestamp();
     String out; serializeJson(doc, out);
@@ -248,32 +276,19 @@ void publishDoorbell() {
 }
 
 void publishBattery() {
-    StaticJsonDocument<128> doc;
+    JsonDocument doc;
     doc["percent"] = batteryPercent;
     doc["voltage"] = batteryVoltage;
     String out; serializeJson(doc, out);
     mqtt.publish(MQTT_TOPIC_BATTERY, out.c_str());
 }
 
-// ─── NOTIFICATIONS ────────────────────────────────────────────────
-void sendFCM(const String& title, const String& body) {
-    if (!settings.fcmToken[0]) return;
-    WiFiClient client;
-    // FCM is sent via HTTPS – use HTTPClient in production
-    Serial.printf("[FCM] %s: %s\n", title.c_str(), body.c_str());
-}
-
-void sendWhatsApp(const String& msg) {
-    if (!settings.waPhone[0] || !settings.waApiKey[0]) return;
-    Serial.printf("[WA] %s\n", msg.c_str());
-}
-
 // ─── EVENTS ───────────────────────────────────────────────────────
 void onMotionDetected() {
     uint32_t now = millis();
     if (now - lastMotionMs < (uint32_t)settings.motionCooldownMs) return;
-    lastMotionMs  = now;
-    motionActive  = true;
+    lastMotionMs = now;
+    motionActive = true;
     Serial.println("[EVENT] Motion detected");
     eventLog.add("Motion detected");
     camPowerOn();
@@ -299,7 +314,10 @@ void onDoorbellPressed() {
 
 // ─── REST API ─────────────────────────────────────────────────────
 bool checkAuth() {
-    if (!server.hasHeader("Authorization")) { server.send(401, "application/json", "{\"error\":\"Unauthorized\"}"); return false; }
+    if (!server.hasHeader("Authorization")) {
+        server.send(401, "application/json", "{\"error\":\"Unauthorized\"}");
+        return false;
+    }
     String hdr = server.header("Authorization");
     if (!hdr.startsWith("Bearer ") || hdr.substring(7) != apiToken) {
         server.send(401, "application/json", "{\"error\":\"Invalid token\"}");
@@ -310,7 +328,7 @@ bool checkAuth() {
 
 void apiStatus() {
     if (!checkAuth()) return;
-    StaticJsonDocument<512> doc;
+    JsonDocument doc;
     doc["cam_powered"]   = camPowered;
     doc["recording"]     = recording;
     doc["battery_pct"]   = batteryPercent;
@@ -325,7 +343,7 @@ void apiStatus() {
 
 void apiBattery() {
     if (!checkAuth()) return;
-    StaticJsonDocument<128> doc;
+    JsonDocument doc;
     doc["percent"] = batteryPercent;
     doc["voltage"] = batteryVoltage;
     String out; serializeJson(doc, out);
@@ -334,12 +352,12 @@ void apiBattery() {
 
 void apiEvents() {
     if (!checkAuth()) return;
-    StaticJsonDocument<4096> doc;
+    JsonDocument doc;
     JsonArray arr = doc.to<JsonArray>();
     int start = (eventLog.head - eventLog.count + EventLog::MAX) % EventLog::MAX;
     for (int i = 0; i < eventLog.count; i++) {
         auto& e = eventLog.entries[(start + i) % EventLog::MAX];
-        JsonObject o = arr.createNestedObject();
+        JsonObject o = arr.add<JsonObject>();
         o["msg"] = e.msg;
         o["ts"]  = e.ts;
     }
@@ -349,7 +367,10 @@ void apiEvents() {
 
 void apiFiles() {
     if (!checkAuth()) return;
-    if (!camPowered) { server.send(503, "application/json", "{\"error\":\"Camera offline\"}"); return; }
+    if (!camPowered) {
+        server.send(503, "application/json", "{\"error\":\"Camera offline\"}");
+        return;
+    }
     sendCamCmd("{\"cmd\":\"get_file_list\"}");
     String resp = camReadResponse();
     server.send(200, "application/json", resp.length() ? resp : "[]");
@@ -382,36 +403,42 @@ void apiPhoto() {
 
 void apiGetSettings() {
     if (!checkAuth()) return;
-    StaticJsonDocument<512> doc;
-    doc["record_duration_s"] = settings.recordDurationS;
-    doc["motion_cooldown_ms"]= settings.motionCooldownMs;
-    doc["cam_timeout_ms"]    = settings.camTimeoutMs;
-    doc["mqtt_host"]         = settings.mqttHost;
-    doc["mqtt_port"]         = settings.mqttPort;
-    doc["jpeg_quality"]      = settings.jpegQuality;
-    doc["notify_motion"]     = settings.notifyMotion;
-    doc["notify_doorbell"]   = settings.notifyDoorbell;
-    doc["notify_batt_low"]   = settings.notifyBattLow;
+    JsonDocument doc;
+    doc["record_duration_s"]  = settings.recordDurationS;
+    doc["motion_cooldown_ms"] = settings.motionCooldownMs;
+    doc["cam_timeout_ms"]     = settings.camTimeoutMs;
+    doc["mqtt_host"]          = settings.mqttHost;
+    doc["mqtt_port"]          = settings.mqttPort;
+    doc["jpeg_quality"]       = settings.jpegQuality;
+    doc["notify_motion"]      = settings.notifyMotion;
+    doc["notify_doorbell"]    = settings.notifyDoorbell;
+    doc["notify_batt_low"]    = settings.notifyBattLow;
     String out; serializeJson(doc, out);
     server.send(200, "application/json", out);
 }
 
 void apiPostSettings() {
     if (!checkAuth()) return;
-    if (!server.hasArg("plain")) { server.send(400, "application/json", "{\"error\":\"No body\"}"); return; }
-    StaticJsonDocument<512> doc;
-    if (deserializeJson(doc, server.arg("plain"))) { server.send(400, "application/json", "{\"error\":\"Bad JSON\"}"); return; }
-    if (doc["record_duration_s"].is<int>())  settings.recordDurationS  = doc["record_duration_s"];
-    if (doc["motion_cooldown_ms"].is<int>()) settings.motionCooldownMs = doc["motion_cooldown_ms"];
-    if (doc["cam_timeout_ms"].is<int>())     settings.camTimeoutMs     = doc["cam_timeout_ms"];
-    if (doc["mqtt_host"].is<const char*>())  strlcpy(settings.mqttHost, doc["mqtt_host"], sizeof(settings.mqttHost));
-    if (doc["mqtt_port"].is<int>())          settings.mqttPort         = doc["mqtt_port"];
-    if (doc["jpeg_quality"].is<int>())       settings.jpegQuality      = doc["jpeg_quality"];
-    if (doc["notify_motion"].is<bool>())     settings.notifyMotion     = doc["notify_motion"];
-    if (doc["notify_doorbell"].is<bool>())   settings.notifyDoorbell   = doc["notify_doorbell"];
-    if (doc["fcm_token"].is<const char*>())  strlcpy(settings.fcmToken, doc["fcm_token"], sizeof(settings.fcmToken));
-    if (doc["wa_phone"].is<const char*>())   strlcpy(settings.waPhone, doc["wa_phone"], sizeof(settings.waPhone));
-    if (doc["wa_api_key"].is<const char*>()) strlcpy(settings.waApiKey, doc["wa_api_key"], sizeof(settings.waApiKey));
+    if (!server.hasArg("plain")) {
+        server.send(400, "application/json", "{\"error\":\"No body\"}");
+        return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, server.arg("plain"))) {
+        server.send(400, "application/json", "{\"error\":\"Bad JSON\"}");
+        return;
+    }
+    if (doc["record_duration_s"].is<int>())   settings.recordDurationS  = doc["record_duration_s"];
+    if (doc["motion_cooldown_ms"].is<int>())  settings.motionCooldownMs = doc["motion_cooldown_ms"];
+    if (doc["cam_timeout_ms"].is<int>())      settings.camTimeoutMs     = doc["cam_timeout_ms"];
+    if (doc["mqtt_host"].is<const char*>())   strlcpy(settings.mqttHost,  doc["mqtt_host"],  sizeof(settings.mqttHost));
+    if (doc["mqtt_port"].is<int>())           settings.mqttPort         = doc["mqtt_port"];
+    if (doc["jpeg_quality"].is<int>())        settings.jpegQuality      = doc["jpeg_quality"];
+    if (doc["notify_motion"].is<bool>())      settings.notifyMotion     = doc["notify_motion"];
+    if (doc["notify_doorbell"].is<bool>())    settings.notifyDoorbell   = doc["notify_doorbell"];
+    if (doc["fcm_token"].is<const char*>())   strlcpy(settings.fcmToken, doc["fcm_token"],   sizeof(settings.fcmToken));
+    if (doc["wa_phone"].is<const char*>())    strlcpy(settings.waPhone,  doc["wa_phone"],    sizeof(settings.waPhone));
+    if (doc["wa_api_key"].is<const char*>())  strlcpy(settings.waApiKey, doc["wa_api_key"],  sizeof(settings.waApiKey));
     prefs.begin(NVS_NAMESPACE);
     prefs.putBytes(NVS_KEY_SETTINGS, &settings, sizeof(settings));
     prefs.end();
@@ -419,8 +446,11 @@ void apiPostSettings() {
 }
 
 void apiLogin() {
-    if (!server.hasArg("plain")) { server.send(400, "application/json", "{\"error\":\"No body\"}"); return; }
-    StaticJsonDocument<256> doc;
+    if (!server.hasArg("plain")) {
+        server.send(400, "application/json", "{\"error\":\"No body\"}");
+        return;
+    }
+    JsonDocument doc;
     deserializeJson(doc, server.arg("plain"));
     String user = doc["username"] | "";
     String pass = doc["password"] | "";
@@ -428,8 +458,8 @@ void apiLogin() {
     String stored = prefs.getString(NVS_KEY_PASS_HASH, sha256(String(DEFAULT_PASS)));
     prefs.end();
     if (user == DEFAULT_USER && sha256(pass) == stored) {
-        StaticJsonDocument<128> resp;
-        resp["token"] = apiToken;
+        JsonDocument resp;
+        resp["token"]      = apiToken;
         resp["first_boot"] = firstBoot;
         String out; serializeJson(resp, out);
         server.send(200, "application/json", out);
@@ -440,10 +470,13 @@ void apiLogin() {
 
 void apiChangePassword() {
     if (!checkAuth()) return;
-    StaticJsonDocument<128> doc;
+    JsonDocument doc;
     deserializeJson(doc, server.arg("plain"));
     String np = doc["new_password"] | "";
-    if (np.length() < 6) { server.send(400, "application/json", "{\"error\":\"Too short\"}"); return; }
+    if (np.length() < 6) {
+        server.send(400, "application/json", "{\"error\":\"Too short\"}");
+        return;
+    }
     prefs.begin(NVS_NAMESPACE);
     prefs.putString(NVS_KEY_PASS_HASH, sha256(np));
     prefs.putBool(NVS_KEY_FIRST_BOOT, false);
@@ -453,18 +486,22 @@ void apiChangePassword() {
 }
 
 void setupAPI() {
-    server.on("/login",          HTTP_POST, apiLogin);
-    server.on("/password",       HTTP_POST, apiChangePassword);
-    server.on("/status",         HTTP_GET,  apiStatus);
-    server.on("/battery",        HTTP_GET,  apiBattery);
-    server.on("/events",         HTTP_GET,  apiEvents);
-    server.on("/files",          HTTP_GET,  apiFiles);
-    server.on("/record/start",   HTTP_POST, apiRecordStart);
-    server.on("/record/stop",    HTTP_POST, apiRecordStop);
-    server.on("/photo",          HTTP_POST, apiPhoto);
-    server.on("/settings",       HTTP_GET,  apiGetSettings);
-    server.on("/settings",       HTTP_POST, apiPostSettings);
-    server.collectHeaders("Authorization", "Content-Type");
+    server.on("/login",        HTTP_POST, apiLogin);
+    server.on("/password",     HTTP_POST, apiChangePassword);
+    server.on("/status",       HTTP_GET,  apiStatus);
+    server.on("/battery",      HTTP_GET,  apiBattery);
+    server.on("/events",       HTTP_GET,  apiEvents);
+    server.on("/files",        HTTP_GET,  apiFiles);
+    server.on("/record/start", HTTP_POST, apiRecordStart);
+    server.on("/record/stop",  HTTP_POST, apiRecordStop);
+    server.on("/photo",        HTTP_POST, apiPhoto);
+    server.on("/settings",     HTTP_GET,  apiGetSettings);
+    server.on("/settings",     HTTP_POST, apiPostSettings);
+
+    // FIX: collectHeaders requires const char* array + count
+    const char* headers[] = { "Authorization", "Content-Type" };
+    server.collectHeaders(headers, 2);
+
     server.begin();
     Serial.printf("[API] Server started on port %d\n", API_PORT);
 }
@@ -538,7 +575,7 @@ void setup() {
     esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
     Serial.printf("[BOOT] Wake cause: %d\n", wake);
 
-    // UART → CAM
+    // UART -> CAM
     camSerial.begin(CAM_UART_BAUD, SERIAL_8N1, PIN_UART_RX, PIN_UART_TX);
 
     // WiFi
@@ -561,7 +598,7 @@ void setup() {
     digitalWrite(PIN_STATUS_LED, HIGH);
 
     // Handle wake events
-    if (wake == ESP_SLEEP_WAKEUP_EXT0) onMotionDetected();
+    if (wake == ESP_SLEEP_WAKEUP_EXT0)      onMotionDetected();
     else if (wake == ESP_SLEEP_WAKEUP_EXT1) onDoorbellPressed();
 }
 
@@ -581,7 +618,7 @@ void loop() {
         }
     }
 
-    // PIR polling (supplement to wake)
+    // PIR polling
     if (digitalRead(PIN_PIR) == HIGH) onMotionDetected();
 
     // Doorbell polling
