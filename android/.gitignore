@@ -1,0 +1,111 @@
+# Prerequisites
+*.d
+
+# Object files
+*.o
+*.ko
+*.obj
+*.elf
+
+# Linker output
+*.ilk
+*.map
+*.exp
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Libraries
+*.lib
+*.a
+*.la
+*.lo
+
+# Shared objects (inc. Windows DLLs)
+*.dll
+*.so
+*.so.*
+*.dylib
+
+# Executables
+*.exe
+*.out
+*.app
+*.i*86
+*.x86_64
+*.hex
+
+# Debug files
+*.dSYM/
+*.su
+*.idb
+*.pdb
+
+# Kernel Module Compile Results
+*.mod*
+*.cmd
+.tmp_versions/
+modules.order
+Module.symvers
+Mkfile.old
+dkms.conf
+
+
+# PlatformIO build klasörleri
+.pio/
+.pioenvs/
+.piolibdeps/
+.pio/libdeps/
+
+# VSCode ayarları
+.vscode/
+
+# CLion ayarları
+.idea/
+
+# Derleme çıktıları
+*.elf
+*.bin
+*.hex
+*.map
+
+# Log ve geçici dosyalar
+*.log
+*.tmp
+
+# Python sanal ortamları (eğer kullanıyorsan)
+venv/
+.env/
+
+# Gradle build çıktıları
+.gradle/
+build/
+
+# Local ayar dosyaları
+local.properties
+
+# Android Studio / IntelliJ ayarları
+.idea/
+*.iml
+
+# Log ve geçici dosyalar
+*.log
+*.tmp
+
+# APK ve diğer paketler
+*.apk
+*.ap_
+*.aab
+
+# Keystore dosyaları (güvenlik için)
+*.jks
+*.keystore
+
+# NDK build çıktıları
+obj/
+*.so
+
+# MacOS ve Windows sistem dosyaları
+.DS_Store
+Thumbs.db
