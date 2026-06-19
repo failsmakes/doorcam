@@ -1,111 +1,105 @@
-# Prerequisites
-*.d
-
-# Object files
-*.o
-*.ko
-*.obj
-*.elf
-
-# Linker output
-*.ilk
-*.map
-*.exp
-
-# Precompiled Headers
-*.gch
-*.pch
-
-# Libraries
-*.lib
-*.a
-*.la
-*.lo
-
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
-
-# Executables
-*.exe
-*.out
-*.app
-*.i*86
-*.x86_64
-*.hex
-
-# Debug files
-*.dSYM/
-*.su
-*.idb
-*.pdb
-
-# Kernel Module Compile Results
-*.mod*
-*.cmd
-.tmp_versions/
-modules.order
-Module.symvers
-Mkfile.old
-dkms.conf
+# ============================================================
+# FailsMakes Hibrit Akıllı Pencere Sensörü
+# .gitignore — PlatformIO (ESP8266) + Android Studio
+# ============================================================
 
 
-# PlatformIO build klasörleri
-.pio/
-.pioenvs/
-.piolibdeps/
-.pio/libdeps/
+# ════════════════════════════════════════════════════════════
+# PLATFORMIO (ESP8266)
+# ════════════════════════════════════════════════════════════
 
-# VSCode ayarları
-.vscode/
-
-# CLion ayarları
-.idea/
+# Build ve cache
+esp8266/.pio/
+esp8266/.pioenvs/
+esp8266/.piolibdeps/
 
 # Derleme çıktıları
-*.elf
-*.bin
-*.hex
-*.map
+esp8266/.buildpath
+esp8266/.project
+esp8266/.cproject
+esp8266/.settings/
 
-# Log ve geçici dosyalar
-*.log
-*.tmp
+# VSCode PlatformIO workspace dosyaları
+esp8266/.vscode/extensions.json
 
-# Python sanal ortamları (eğer kullanıyorsan)
-venv/
-.env/
+# Yerel kütüphane indirmeleri (lib_deps otomatik indirir)
+esp8266/lib/*
+!esp8266/lib/README
+
+
+# ════════════════════════════════════════════════════════════
+# ANDROID STUDIO
+# ════════════════════════════════════════════════════════════
 
 # Gradle build çıktıları
-.gradle/
-build/
+android/build/
+android/app/build/
+android/**/build/
 
-# Local ayar dosyaları
-local.properties
+# Gradle wrapper binary (properties dosyası kalır)
+android/gradle/wrapper/gradle-wrapper.jar
 
-# Android Studio / IntelliJ ayarları
-.idea/
-*.iml
+# Yerel Gradle cache
+android/.gradle/
+android/local.properties
 
-# Log ve geçici dosyalar
-*.log
-*.tmp
+# Android Studio proje dosyaları
+android/.idea/
+android/**/*.iml
 
-# APK ve diğer paketler
-*.apk
-*.ap_
-*.aab
+# Keystore — KESİNLİKLE commit'leme
+android/**/*.jks
+android/**/*.keystore
+android/keystore.properties
+android/signing.properties
 
-# Keystore dosyaları (güvenlik için)
-*.jks
-*.keystore
+# Firebase — KESİNLİKLE commit'leme (API key içerir)
+android/app/google-services.json
 
-# NDK build çıktıları
-obj/
-*.so
+# Proguard map dosyaları
+android/app/proguard/
+android/**/mapping.txt
 
-# MacOS ve Windows sistem dosyaları
+# Test raporları
+android/**/test-results/
+android/**/reports/
+
+# DS_Store (macOS)
+android/**/.DS_Store
+
+
+# ════════════════════════════════════════════════════════════
+# FIREBASE CLOUD FUNCTIONS
+# ════════════════════════════════════════════════════════════
+
+android/functions/node_modules/
+android/functions/.runtimeconfig.json
+android/functions/lib/
+
+
+# ════════════════════════════════════════════════════════════
+# GENEL
+# ════════════════════════════════════════════════════════════
+
+# OS
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/settings.json
+.vscode/tasks.json
+.vscode/launch.json
+*.swp
+*.swo
+*~
+
+# Ortam değişkenleri / gizli config
+.env
+.env.local
+secrets.json
+
+# Python (PlatformIO için)
+__pycache__/
+*.pyc
+*.pyo

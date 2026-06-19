@@ -9,6 +9,12 @@ interface DoorCamApi {
     @POST("login")
     suspend fun login(@Body req: LoginRequest): Response<LoginResponse>
 
+    @POST("password")
+    suspend fun changePassword(
+        @Header("Authorization") token: String,
+        @Body body: Map<String, String>
+    ): Response<Map<String, Boolean>>
+
     @GET("status")
     suspend fun getStatus(@Header("Authorization") token: String): Response<DeviceStatus>
 
@@ -20,6 +26,12 @@ interface DoorCamApi {
 
     @GET("files")
     suspend fun getFiles(@Header("Authorization") token: String): Response<FileList>
+
+    @DELETE("file")
+    suspend fun deleteFile(
+        @Header("Authorization") token: String,
+        @Query("path") path: String
+    ): Response<Map<String, Boolean>>
 
     @POST("record/start")
     suspend fun startRecord(@Header("Authorization") token: String): Response<Map<String, Boolean>>
@@ -38,14 +50,4 @@ interface DoorCamApi {
         @Header("Authorization") token: String,
         @Body settings: DeviceSettings
     ): Response<Map<String, Boolean>>
-
-    @POST("password")
-    suspend fun changePassword(
-        @Header("Authorization") token: String,
-        @Body body: Map<String, String>
-    ): Response<Map<String, Boolean>>
-}
-
-object ApiHelper {
-    fun bearerToken(token: String) = "Bearer $token"
 }
