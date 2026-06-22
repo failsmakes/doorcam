@@ -24,8 +24,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.doorcam.data.model.DeviceSettings
-import androidx.compose.ui.tooling.preview.Preview
 import com.doorcam.data.model.EventEntry
+import com.doorcam.data.model.FileEntry
+import com.doorcam.data.model.FileList
+import androidx.compose.ui.tooling.preview.Preview
 import com.doorcam.ui.theme.AccentOrange
 import com.doorcam.ui.theme.DoorCamTheme
 import com.doorcam.viewmodel.MainViewModel
@@ -96,11 +98,32 @@ fun RecordingsScreen(vm: MainViewModel) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.loadFiles() }
 
-    val videos = ui.files?.videos ?: emptyList()
+    RecordingsContent(
+        files      = ui.files,
+        isLoading  = ui.isLoading,
+        deviceIp   = ui.deviceIp,
+        onDownload = { fileName ->
+            val url = "http://${ui.deviceIp}:82/file?path=$fileName"
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        },
+        onDelete   = { vm.deleteFile(it) }
+    )
+}
+
+@Composable
+fun RecordingsContent(
+    files: FileList?,
+    isLoading: Boolean,
+    deviceIp: String,
+    onDownload: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val videos = files?.videos ?: emptyList()
 
     Column(Modifier.fillMaxSize()) {
         // SD kart özeti
-        ui.files?.let { fl ->
+        files?.let { fl ->
             Surface(
                 color    = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth()
@@ -114,7 +137,7 @@ fun RecordingsScreen(vm: MainViewModel) {
             }
         }
 
-        if (ui.isLoading) {
+        if (isLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -161,14 +184,10 @@ fun RecordingsScreen(vm: MainViewModel) {
                             }
                         }
                         Row {
-                            IconButton(onClick = {
-                                val url = "http://${ui.deviceIp}:82/file?path=${vid.name}"
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                context.startActivity(intent)
-                            }) {
+                            IconButton(onClick = { onDownload(vid.name) }) {
                                 Icon(Icons.Default.Download, "Download")
                             }
-                            IconButton(onClick = { vm.deleteFile(vid.name) }) {
+                            IconButton(onClick = { onDelete(vid.name) }) {
                                 Icon(Icons.Default.Delete, "Delete", tint = AccentOrange)
                             }
                         }
@@ -511,6 +530,28 @@ fun EventsScreenPreview() {
                 EventEntry("Battery low: 15%", System.currentTimeMillis() / 1000 - 7200),
                 EventEntry("System Error: SD Card failure", System.currentTimeMillis() / 1000 - 86400)
             )
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun RecordingsScreenPreview() {
+    DoorCamTheme {
+        RecordingsContent(
+            files = FileList(
+                videos = listOf(
+                    FileEntry("/sd/rec/20231027_101500.mp4", 1024 * 1024 * 5),
+                    FileEntry("/sd/rec/20231027_112030.mp4", 1024 * 1024 * 12),
+                    FileEntry("/sd/rec/20231027_154512.mp4", 1024 * 512)
+                ),
+                sdUsedMb = 256,
+                sdTotalMb = 32000
+            ),
+            isLoading = false,
+            deviceIp = "192.168.1.50",
+            onDownload = {},
+            onDelete = {}
         )
     }
 }
